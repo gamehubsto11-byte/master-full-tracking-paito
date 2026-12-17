@@ -55,6 +55,10 @@ async function checkReferenceFeeds(){
    const dates=[...new Set(plain.match(/(?:\d{1,2}[-/]\d{1,2}[-/]20\d{2}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2} 20\d{2})/g)||[])].slice(0,4);
    const firstPrize=plain.match(/1st\s*Prize\s*((?:\d\s*){6})(?=\s|$)/i);
    const imageDigits=[...body.matchAll(/(?:biru|biru_)?[_-]([0-9])\.(?:jpg|png|gif)/gi)].slice(0,12).map(m=>m[1]).join('');
+   const title=(body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||'';
+   const imageSources=[...body.matchAll(/<img\b[^>]*?src\s*=\s*["']([^"']{1,220})["']/gi)].slice(0,15).map(x=>x[1]);
+   const textSample=plain.slice(0,180).replace(/[\r\n]/g,' ');
+   console.info('Referensi struktur '+name+' title='+JSON.stringify(title.slice(0,90))+', imgs='+JSON.stringify(imageSources)+', text='+JSON.stringify(textSample));
    console.info('Referensi '+name+' HTTP '+r.status+', '+bytes+' bytes, tanggal='+JSON.stringify(dates)+', firstPrizeText='+JSON.stringify(firstPrize?firstPrize[1].replace(/\s/g,''):'tidak ada')+', gambarDigitAwal='+JSON.stringify(imageDigits)+'; mode diagnostik, tidak mengubah DB');
   }catch(e){console.warn('Referensi '+name+' belum bisa diperiksa: '+String(e.message||e).slice(0,160))}
  }
