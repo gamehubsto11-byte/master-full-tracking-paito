@@ -38,8 +38,31 @@ const inject=`<script>
 const page=html.replace('</body>',inject+'</body>');
 function json(res,code,obj){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj))}
 async function serve(req,res){try{const u=new URL(req.url,'http://localhost');if(req.method!=='GET')return json(res,405,{error:'read only'});if(u.pathname==='/healthz'){await pool.query('SELECT 1');return json(res,200,{ok:true})}if(u.pathname==='/api/state'){if(u.searchParams.get('refresh')==='1')await refresh();return json(res,200,await state())}if(u.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(page)}return json(res,404,{error:'not found'})}catch(e){console.error('request error',e.code||e.name);return json(res,503,{ok:false,error:'Database atau layanan belum tersedia'})}}
+
+async function checkReferenceFeeds(){
+ const targets=[['Hongkong','https://hongkongpools.com/'],['Sydney','https://www.sydneypoolstoday.com/']];
+ for(const [name,url] of targets){
+  try{
+   const r=await fetch(url,{signal:AbortSignal.timeout(10000),headers:{Accept:'text/html','User-Agent':'Mozilla/5.0'}});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   if(!(r.headers.get('content-type')||'').includes('html'))throw Error('Konten bukan HTML');
+   const len=Number(r.headers.get('content-length')||0);
+   if(len>1800000)throw Error('Halaman terlalu besar');
+   let parts=[],bytes=0;
+   for await(const ch of r.body){bytes+=ch.length;if(bytes>1800000)throw Error('Halaman terlalu besar');parts.push(Buffer.from(ch))}
+   const body=Buffer.concat(parts).toString('utf8');
+   const plain=body.replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi,' ').replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\\s+/g,' ').slice(0,30000);
+   const dates=[...new Set(plain.match(/(?:\\d{1,2}[-/]\\d{1,2}[-/]20\\d{2}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? (?:January|February|March|April|May|June|July|August|September|October|November|December) \\d{1,2} 20\\d{2})/g)||[])].slice(0,4);
+   const firstPrize=plain.match(/1st\\s*Prize\\s*((?:\\d\\s*){6})(?=\\s|$)/i);
+   const imageDigits=[...body.matchAll(/(?:biru|biru_)?[_-]([0-9])\\.(?:jpg|png|gif)/gi)].slice(0,12).map(m=>m[1]).join('');
+   console.info('Referensi '+name+' HTTP '+r.status+', '+bytes+' bytes, tanggal='+JSON.stringify(dates)+', firstPrizeText='+JSON.stringify(firstPrize?firstPrize[1].replace(/\\s/g,''):'tidak ada')+', gambarDigitAwal='+JSON.stringify(imageDigits)+'; mode diagnostik, tidak mengubah DB');
+  }catch(e){console.warn('Referensi '+name+' belum bisa diperiksa: '+String(e.message||e).slice(0,160))}
+ }
+}
+
 init().then(()=>{http.createServer(serve).listen(Number(process.env.PORT||10000),'0.0.0.0',()=>{
   console.log('Paito server ready');
+  checkReferenceFeeds().catch(e=>console.warn('Pemeriksaan referensi:',String(e.message||e)));
   // Run once at startup, then while this free-tier instance is awake.
   // Safety checks and two-source verification remain mandatory.
   refresh().catch(e=>console.warn('Collector startup gagal:',String(e.message||e).slice(0,200)));
