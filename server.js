@@ -35,34 +35,70 @@ async function state(){const all={};for(const m of Object.keys(seed))all[m]=awai
 const inject=`<script>
 (()=>{let syncBox=document.createElement('section');syncBox.innerHTML='<h2>Sinkronisasi server</h2><p id="sync-note" class="muted">Menghubungkan database…</p><div id="sync-summary"></div><button id="sync-now">Periksa result baru</button><p class="muted">WR hanya snapshot yang dicatat sebelum tanggal target; bukan jaminan hasil undian. Tanggal collector mengikuti anchor kalender seri komunitas.</p>';document.querySelector('main').prepend(syncBox);let inFlight=false,serverReady=false;const form=document.getElementById('entry-form');const setNote=x=>document.getElementById('sync-note').textContent=x;async function sync(trigger){if(inFlight)return;inFlight=true;try{const r=await fetch('/api/state'+(trigger?'?refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(50000)});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();if(!s.ok)throw Error('DB unavailable');saved=s.records;serverReady=true;for(const x of form.elements)x.disabled=true;document.getElementById('entry-status').textContent='Mode server: input lokal dinonaktifkan; hanya hasil dua sumber yang ditambahkan.';renderEngine();setNote('Database server tersambung · '+new Date().toLocaleString('id-ID')+(s.running?' · collector berjalan':''));const dest=document.getElementById('sync-summary');dest.replaceChildren();for(const [m,v] of Object.entries(s.records)){const p=document.createElement('p'),w=s.wr.find(x=>x.market===m);p.textContent=m+' · '+(v.at(-1)?.date||seed[m].rows.at(-1).date)+' · '+(s.collector[m]?.state||'belum diperiksa')+' · WR prospektif: '+(w?w.hits+'/'+w.total+' ('+(100*w.hits/w.total).toFixed(1)+'%)':'belum ada sampel');dest.append(p)}}catch(e){setNote('Sinkronisasi gagal: '+e.message+'. Tampilan terakhir tidak dianggap data baru.');if(!serverReady){for(const x of form.elements)x.disabled=false}}finally{inFlight=false}}document.getElementById('sync-now').onclick=()=>sync(true);sync(true);setInterval(()=>{if(document.visibilityState==='visible')sync(true)},120000);})();
 </script>`;
-const page=html.replace('</body>',inject+'</body>');
+const ballPanel="<script>\n(()=>{const section=document.createElement('section');section.id='live-ball-reader';section.innerHTML='<h2>Result bola Live Draw (6D → 4D)</h2><p class=\"muted\">Hadiah 1st Prize dibaca kiri → kanan, empat digit terakhir menjadi result 4D. Ini tampilan referensi; database hanya menerima hasil yang lolos verifikasi dua sumber.</p><div id=\"live-ball-status\"></div>';const main=document.querySelector('main');const sync=document.querySelector('#sync-note')?.closest('section');if(sync)sync.after(section);else main.prepend(section);\nasync function show(){try{const resp=await fetch('/api/live-balls',{cache:'no-store'});if(!resp.ok)throw Error('HTTP '+resp.status);const payload=await resp.json();const box=document.getElementById('live-ball-status');box.replaceChildren();for(const [market,v] of Object.entries(payload.sources||{})){const p=document.createElement('p'),b=document.createElement('strong');b.textContent=market+' · ';p.append(b);const note=document.createElement('span');note.textContent=v.prize6?(v.date+' · Bola '+v.prize6+' → 4D '+v.result4+' · '+v.state):(v.state+': '+(v.reason||'belum ada data'));p.append(note);box.append(p)}}catch(e){document.getElementById('live-ball-status').textContent='Belum bisa memeriksa sumber bola: '+e.message}}\nshow();setInterval(()=>{if(document.visibilityState==='visible')show()},120000);\n})();\n</script>";
+const page=html.replace('</body>',inject+ballPanel+'</body>');
 function json(res,code,obj){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj))}
-async function serve(req,res){try{const u=new URL(req.url,'http://localhost');if(req.method!=='GET')return json(res,405,{error:'read only'});if(u.pathname==='/healthz'){await pool.query('SELECT 1');return json(res,200,{ok:true})}if(u.pathname==='/api/state'){if(u.searchParams.get('refresh')==='1')await refresh();return json(res,200,await state())}if(u.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(page)}return json(res,404,{error:'not found'})}catch(e){console.error('request error',e.code||e.name);return json(res,503,{ok:false,error:'Database atau layanan belum tersedia'})}}
+async function serve(req,res){try{const u=new URL(req.url,'http://localhost');if(req.method!=='GET')return json(res,405,{error:'read only'});if(u.pathname==='/healthz'){await pool.query('SELECT 1');return json(res,200,{ok:true})}if(u.pathname==='/api/live-balls')return json(res,200,{ok:true,sources:liveBallState});if(u.pathname==='/api/state'){if(u.searchParams.get('refresh')==='1')await refresh();return json(res,200,await state())}if(u.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});return res.end(page)}return json(res,404,{error:'not found'})}catch(e){console.error('request error',e.code||e.name);return json(res,503,{ok:false,error:'Database atau layanan belum tersedia'})}}
 
+
+const LIVE_SITES={Hongkong:'https://hongkongpools.com/',Sydney:'https://www.sydneypoolstoday.com/'};
+const liveBallState={Hongkong:{state:'belum diperiksa'},Sydney:{state:'belum diperiksa'}};
+// Each digit is encoded in the source filename, e.g. biru_7.jpg means digit 7.
+// Never interpret prizes other than the first six balls of 1st Prize.
+function digitFromBallImg(tag){
+ const src=(tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
+ const alt=(tag.match(/\balt\s*=\s*["']([^"']+)["']/i)||[])[1]||'';
+ const pathPart=src.split(/[?#]/)[0].split('/').at(-1)||'';
+ const file=pathPart.match(/(?:^|[_-])([0-9])\.(?:png|gif|jpe?g|webp)$/i);
+ if(file && /(?:bola|ball|biru|digit|number|angka)/i.test(src))return file[1];
+ const altNumber=alt.match(/^(?:bola\s*|ball\s*)?([0-9])$/i);
+ if(altNumber)return altNumber[1];
+ return null;
+}
+function parseLivePrizeBalls(body){
+ const plain=x=>x.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ').trim();
+ if(/ACCESS\s+RESTRICTED|access to this domain address is denied/i.test(plain(body).slice(0,2000)))throw Error('akses dibatasi menurut wilayah');
+ const first=body.search(/1st(?:\s|&nbsp;|<[^>]+>)*prize/i);
+ if(first<0)throw Error('label 1st Prize tidak ditemukan');
+ const next=body.slice(first+9).search(/2nd(?:\s|&nbsp;|<[^>]+>)*prize/i);
+ const chunk=body.slice(first,next<0?first+2200:Math.min(first+9+next,first+3500));
+ const digitCandidates=[...chunk.matchAll(/<img\b[^>]*>/gi)].map(m=>digitFromBallImg(m[0]));
+ let six=null,method='image filenames';
+ if(digitCandidates.length===6 && digitCandidates.every(x=>x!==null))six=digitCandidates.join('');
+ if(!six){
+  const text=plain(chunk);
+  const match=text.match(/1st\s*Prize\s*([0-9](?:\s+[0-9]){5})(?![0-9])/i);
+  if(match){six=match[1].replace(/\s+/g,'');method='visible prize text'}
+ }
+ if(!six || !/^\d{6}$/.test(six))throw Error('enam digit 1st Prize tidak terbaca utuh');
+ const header=plain(body.slice(Math.max(0,first-5000),first));
+ const dateMatches=[...header.matchAll(/(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s*,?\s*)?(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),?\s+(20\d{2})/gi)];
+ if(!dateMatches.length)throw Error('tanggal undian tidak terbaca; angka tidak dipakai');
+ const d=dateMatches.at(-1);
+ const mm=['january','february','march','april','may','june','july','august','september','october','november','december'].indexOf(d[1].toLowerCase())+1;
+ const date=d[3]+'-'+String(mm).padStart(2,'0')+'-'+d[2].padStart(2,'0');
+ if(date>dateNow())throw Error('tanggal sumber di masa depan; result ditahan');
+ return {date,prize6:six,result4:six.slice(-4),readMethod:method};
+}
 async function checkReferenceFeeds(){
- const targets=[['Hongkong','https://hongkongpools.com/'],['Sydney','https://www.sydneypoolstoday.com/']];
- for(const [name,url] of targets){
+ for(const [market,url] of Object.entries(LIVE_SITES)){
   try{
    const r=await fetch(url,{signal:AbortSignal.timeout(10000),headers:{Accept:'text/html','User-Agent':'Mozilla/5.0'}});
+   if(r.status===403){throw Error('HTTP 403: situs menolak akses server')}
    if(!r.ok)throw Error('HTTP '+r.status);
-   if(!(r.headers.get('content-type')||'').includes('html'))throw Error('Konten bukan HTML');
-   const len=Number(r.headers.get('content-length')||0);
-   if(len>1800000)throw Error('Halaman terlalu besar');
+   if(!(r.headers.get('content-type')||'').includes('html'))throw Error('bukan halaman HTML');
    let parts=[],bytes=0;
-   for await(const ch of r.body){bytes+=ch.length;if(bytes>1800000)throw Error('Halaman terlalu besar');parts.push(Buffer.from(ch))}
-   const body=Buffer.concat(parts).toString('utf8');
-   const plain=body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ').slice(0,30000);
-   const dates=[...new Set(plain.match(/(?:\d{1,2}[-/]\d{1,2}[-/]20\d{2}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2} 20\d{2})/g)||[])].slice(0,4);
-   const firstPrize=plain.match(/1st\s*Prize\s*((?:\d\s*){6})(?=\s|$)/i);
-   const imageDigits=[...body.matchAll(/(?:biru|biru_)?[_-]([0-9])\.(?:jpg|png|gif)/gi)].slice(0,12).map(m=>m[1]).join('');
-   const title=(body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)||[])[1]||'';
-   const imageSources=[...body.matchAll(/<img\b[^>]*?src\s*=\s*["']([^"']{1,220})["']/gi)].slice(0,15).map(x=>x[1]);
-   const textSample=plain.slice(0,180).replace(/[\r\n]/g,' ');
-   console.info('Referensi struktur '+name+' title='+JSON.stringify(title.slice(0,90))+', imgs='+JSON.stringify(imageSources)+', text='+JSON.stringify(textSample));
-   console.info('Referensi '+name+' HTTP '+r.status+', '+bytes+' bytes, tanggal='+JSON.stringify(dates)+', firstPrizeText='+JSON.stringify(firstPrize?firstPrize[1].replace(/\s/g,''):'tidak ada')+', gambarDigitAwal='+JSON.stringify(imageDigits)+'; mode diagnostik, tidak mengubah DB');
-  }catch(e){console.warn('Referensi '+name+' belum bisa diperiksa: '+String(e.message||e).slice(0,160))}
+   for await(const ch of r.body){bytes+=ch.length;if(bytes>1800000)throw Error('halaman lebih dari 1,8 MB');parts.push(Buffer.from(ch))}
+   const val=parseLivePrizeBalls(Buffer.concat(parts).toString('utf8'));
+   liveBallState[market]={state:'terbaca (belum diverifikasi silang)',...val,source:url,checked:new Date().toISOString()};
+   console.info('Bola '+market+' '+val.date+' 6D='+val.prize6+' 4D='+val.result4+' dari '+val.readMethod+' (tidak ditulis ke database)');
+  }catch(e){
+   liveBallState[market]={state:'ditahan',reason:String(e.message||e).slice(0,125),source:url,checked:new Date().toISOString()};
+   console.warn('Bola '+market+' ditahan: '+liveBallState[market].reason);
+  }
  }
 }
+
 
 init().then(()=>{http.createServer(serve).listen(Number(process.env.PORT||10000),'0.0.0.0',()=>{
   console.log('Paito server ready');
@@ -70,6 +106,6 @@ init().then(()=>{http.createServer(serve).listen(Number(process.env.PORT||10000)
   // Run once at startup, then while this free-tier instance is awake.
   // Safety checks and two-source verification remain mandatory.
   refresh().catch(e=>console.warn('Collector startup gagal:',String(e.message||e).slice(0,200)));
-  const collectorTimer=setInterval(()=>{refresh().catch(e=>console.warn('Collector timer gagal:',String(e.message||e).slice(0,200)))},10*60*1000);
+  const collectorTimer=setInterval(()=>{refresh().catch(e=>console.warn('Collector timer gagal:',String(e.message||e).slice(0,200)));checkReferenceFeeds().catch(e=>console.warn('Ball reader:',String(e.message||e).slice(0,160)))},10*60*1000);
   collectorTimer.unref();
 });}).catch(e=>{console.error('Startup failed',e.code||e.name);process.exit(1)});
