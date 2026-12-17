@@ -51,11 +51,11 @@ async function checkReferenceFeeds(){
    let parts=[],bytes=0;
    for await(const ch of r.body){bytes+=ch.length;if(bytes>1800000)throw Error('Halaman terlalu besar');parts.push(Buffer.from(ch))}
    const body=Buffer.concat(parts).toString('utf8');
-   const plain=body.replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi,' ').replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\\s+/g,' ').slice(0,30000);
-   const dates=[...new Set(plain.match(/(?:\\d{1,2}[-/]\\d{1,2}[-/]20\\d{2}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? (?:January|February|March|April|May|June|July|August|September|October|November|December) \\d{1,2} 20\\d{2})/g)||[])].slice(0,4);
-   const firstPrize=plain.match(/1st\\s*Prize\\s*((?:\\d\\s*){6})(?=\\s|$)/i);
-   const imageDigits=[...body.matchAll(/(?:biru|biru_)?[_-]([0-9])\\.(?:jpg|png|gif)/gi)].slice(0,12).map(m=>m[1]).join('');
-   console.info('Referensi '+name+' HTTP '+r.status+', '+bytes+' bytes, tanggal='+JSON.stringify(dates)+', firstPrizeText='+JSON.stringify(firstPrize?firstPrize[1].replace(/\\s/g,''):'tidak ada')+', gambarDigitAwal='+JSON.stringify(imageDigits)+'; mode diagnostik, tidak mengubah DB');
+   const plain=body.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ').slice(0,30000);
+   const dates=[...new Set(plain.match(/(?:\d{1,2}[-/]\d{1,2}[-/]20\d{2}|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),? (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2} 20\d{2})/g)||[])].slice(0,4);
+   const firstPrize=plain.match(/1st\s*Prize\s*((?:\d\s*){6})(?=\s|$)/i);
+   const imageDigits=[...body.matchAll(/(?:biru|biru_)?[_-]([0-9])\.(?:jpg|png|gif)/gi)].slice(0,12).map(m=>m[1]).join('');
+   console.info('Referensi '+name+' HTTP '+r.status+', '+bytes+' bytes, tanggal='+JSON.stringify(dates)+', firstPrizeText='+JSON.stringify(firstPrize?firstPrize[1].replace(/\s/g,''):'tidak ada')+', gambarDigitAwal='+JSON.stringify(imageDigits)+'; mode diagnostik, tidak mengubah DB');
   }catch(e){console.warn('Referensi '+name+' belum bisa diperiksa: '+String(e.message||e).slice(0,160))}
  }
 }
