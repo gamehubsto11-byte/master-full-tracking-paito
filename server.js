@@ -307,10 +307,10 @@ function upgrade(source,online){
  .headParity8 small{font-size:13px;color:#c2d7ea}
  @media(max-width:640px){.headParity8{display:flex;flex-direction:column;align-items:start}}
  .track-table{min-width:1170px}
- .track-table thead th:nth-child(5){width:107px;white-space:normal}
- .track-table thead th:nth-child(6){width:52px}
- .track-table thead th:nth-child(7){width:77px}
- .track-table thead th:nth-child(8){width:90px}
+ .track-table thead th:nth-child(5){width:52px}
+ .track-table thead th:nth-child(6){width:77px}
+ .track-table thead th:nth-child(7){width:90px}
+ .track-table thead th:nth-child(8){width:107px;white-space:normal}
  .track-table thead th:nth-child(9){width:110px}
  .track-table thead th:nth-child(10){width:167px}
  .track-table thead th:nth-child(11){width:67px}
@@ -340,12 +340,13 @@ function upgrade(source,online){
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
  return source.replace('function drawTrackingRow(',pair8.toString()+'\n'+parity8.toString()+'\n'+'window.localTracking8='+(!online)+';\n'+recordedRows.toString()+'\n'+prior20.toString()+'\n'+marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
  .replace(/  const priorRows=rows\.slice\(0,-1\);[\s\S]*?\n  }\n }\n}/,'  prior20(m,rows,cfg,results[m],tbody);\n }\n}')
- .replaceAll('<th scope="col">Kpl</th>','<th scope="col">Kpl</th><th scope="col">Kpl Ganjil / Genap</th>')
+ .replaceAll('<th scope="col">2D BB</th>','<th scope="col">2D BB</th><th scope="col">Kpl Ganjil / Genap</th>')
  .replace('r.main,r.reserve,r.head,r.tail,r.bbfs','r.main,r.reserve,pair8(r.head,r.main),pair8(r.tail,r.reserve),r.bbfs')
  .replaceAll('colspan="11"','colspan="12"')
  .replace('tr.append(cell)}\n const actual=document.createElement',`tr.append(cell);
  if(key==='head'){
   cell.textContent=pair8(data.p.head,data.p.main);
+ }else if(key==='pair'){
   const pred=parity8(data.p.head),tag=document.createElement('td');
   tag.className='parity8';
   tag.textContent=pred.toUpperCase();
