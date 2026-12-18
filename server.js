@@ -223,6 +223,24 @@ function panel(){
  renderEngine();
  update();
 }
+function marketWR8(m,through){
+ const valid=marketSnapshotCache.filter(s=>s.market===m&&s.eligible===true&&s.target<=through&&/^\d{4}$/.test(s.actual)&&typeof s.hit==='boolean');
+ const n=valid.length,h=valid.filter(s=>s.hit).length;
+ return {n,h,label:n?'WR '+(100*h/n).toLocaleString('id-ID',{maximumFractionDigits:1})+'%':'WR —'};
+}
+function showWR8(m,tbody){
+ const heading=tbody.closest('.market-strip').querySelector('.market-strip-heading');
+ let box=heading.querySelector('.market-wr');
+ if(!box){
+  box=document.createElement('div');box.className='market-wr';
+  box.innerHTML='<strong></strong><small></small>';
+  heading.insertBefore(box,heading.querySelector('button'));
+ }
+ const w=marketWR8(m,'9999-12-31');
+ box.querySelector('strong').textContent=w.label;
+ box.querySelector('small').textContent=w.n?w.h+' dari '+w.n+' masuk · 4 pilihan':'Belum ada hasil terkunci';
+ box.dataset.ready=String(w.n>0);
+}
 function upgrade(source,online){
  const box=`<style>
  #dates71{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px;margin:12px 0}
@@ -255,7 +273,26 @@ function upgrade(source,online){
  <p>Ketiga metode memakai 35 rumus yang sama. V6 memakai bobot tetap dari data pelatihan. Setara membagi satu poin tiap rumus di antara digitnya. Adaptif menghitung kelebihan kecocokan terhadap acak dari maksimal 100 putaran uji sebelumnya, dibagi jumlah sampel ditambah 30, minimal 20 sampel. Bobot negatif menjadi nol. Jika semua nol, dipakai V6.</p>
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
- return source.replace('Tracking Lokal V6','V8')
+ return source.replace('function drawTrackingRow(',marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
+ .replace('tbody.replaceChildren();','tbody.replaceChildren();showWR8(m,tbody);')
+ .replace('lead.append(strong,meta);',`const w=marketWR8(tbody.dataset.trackingRows,data.to);
+ const badge=document.createElement('small');badge.className='row-wr';
+ badge.textContent=w.label+(w.n?' · '+w.h+'/'+w.n:'')+(data.actual?' · hingga tanggal hasil':' · sementara');
+ lead.append(strong,meta,badge);`)
+ .replace('Per pasaran, format baris seperti contoh. Result, periode, angka metode, hasil masuk, dan status disajikan dalam satu baris.', 'WR menghitung hasil yang dikunci sebelum tanggal undian. Masuk jika minimal satu dari empat pilihan cocok di kepala atau ekor. Setiap undian dihitung sekali. Pending dan rekonstruksi dilewati. WR tiap baris bersifat kumulatif, bukan peluang prediksi.')
+ .replace('</head>',`<style>
+ #market-dashboard .market-strip-heading{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center}
+ .market-strip-heading .track-open{justify-self:end}
+ .market-wr{display:flex;flex-direction:column;align-items:center;line-height:1.3;font-variant-numeric:tabular-nums}
+ .market-wr strong{font-size:24px;color:#72e4c5;letter-spacing:.4px}
+ .market-wr[data-ready="false"] strong{color:#a6b9cc}
+ .market-strip-heading .market-wr small{color:#bed0e2;font-size:12px}
+ .track-table .row-wr{display:block;color:#f1cf8b;font-size:11px;margin-top:3px}
+ @media(max-width:700px){#market-dashboard .market-strip-heading{grid-template-columns:1fr auto}
+ .market-wr{grid-row:2;grid-column:1/-1;flex-direction:row;justify-content:center;gap:10px;background:#0e1928;border-radius:7px;padding:6px}
+ .market-wr strong{font-size:19px}}
+ </style></head>`)
+ .replace('Tracking Lokal V6','V8')
  .replace('<head>',online?'<head><style>main:not(.ready71)>:not(header):not(#sync71){display:none!important}</style>':'<head>')
  .replace("syncBox.innerHTML=", "syncBox.id='sync71';syncBox.innerHTML=")
  .replace("renderEngine();setNote(", "renderEngine();document.querySelector('main').classList.add('ready71');setNote(")
