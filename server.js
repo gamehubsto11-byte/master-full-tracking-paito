@@ -230,23 +230,48 @@ function panel(){
  renderEngine();
  update();
 }
+function recordedRows(m,rows,snapshots){
+ const byDate=new Map(snapshots.filter(s=>s.market===m).map(s=>[s.target,s]));
+ const out=[];
+ for(let i=rows.length-2;i>=0&&out.length<19;i--){
+  const base=rows[i],next=rows[i+1],s=byDate.get(next.date);
+  if(!next.date||!s||s.package?.base!==base.result||!s.created_at)continue;
+  const instant=Date.parse(s.created_at);
+  if(!Number.isFinite(instant)||instant>=Date.parse(next.date+'T00:00:00+07:00')+86400000)continue;
+  if(s.actual!=null&&s.actual!==next.result)continue;
+  out.push({s,from:base.date,to:next.date,actual:next.result});
+ }
+ return out;
+}
 function prior20(m,rows,cfg,latest,tbody){
- const known=new Map(archive.filter(x=>x.m===m&&x.d).map(x=>[x.i,x]));
- const dateAt=i=>rows[i].date||(known.get(i+1)?.v===rows[i].result?known.get(i+1).d:'');
- const weights=latest.detail.slice(0,-2).map(x=>x[2]);
- for(let i=rows.length-2;i>=Math.max(0,rows.length-20);i--){
-  const from=dateAt(i),to=dateAt(i+1),actual=rows[i+1].result;
-  const snap=to&&marketSnapshotCache.find(s=>s.market===m&&s.target===to&&s.package?.base===rows[i].result);
-  const p=snap?snap.package:auditCalc(rows.slice(0,i+1),cfg.width,cfg.cut,weights);
-  const verified=snap?.eligible===true&&snap.actual===actual&&typeof snap.hit==='boolean';
-  const hit=verified?snap.hit:[p.main,p.reserve,p.head,p.tail].some(d=>actual.slice(-2).includes(d));
-  drawTrackingRow(tbody,{p,from:from||'No. '+(i+1),to:to||'No. '+(i+2),actual,
-   label:verified?'Snapshot tercatat':'Catatan lama*',
+ const pending=nextDate(m,rows.at(-1).date);
+ if(window.localTracking8){
+  const key='paito-local-picks-v8-'+m;
+  try{
+   const list=JSON.parse(localStorage.getItem(key)||'[]');
+   if(Array.isArray(list)){
+    if(!list.some(x=>x.target===pending)){
+     const {base,main,reserve,head,tail,bbfs,pair,twin,sniper}=latest;
+     list.push({market:m,target:pending,created_at:new Date().toISOString(),eligible:false,package:{base,main,reserve,head,tail,bbfs,pair,twin,sniper}});
+     localStorage.setItem(key,JSON.stringify(list));
+    }
+    marketSnapshotCache=marketSnapshotCache.filter(x=>x.market!==m).concat(list);
+   }
+  }catch{}
+ }
+ const history=recordedRows(m,rows,marketSnapshotCache);
+ for(const {s,from,to,actual} of history){
+  const verified=s.eligible===true&&s.actual===actual&&typeof s.hit==='boolean';
+  const hit=verified?s.hit:[s.package.main,s.package.reserve,s.package.head,s.package.tail].some(d=>actual.slice(-2).includes(d));
+  drawTrackingRow(tbody,{p:s.package,from:from||'Arsip',to,actual,
+   label:verified?'Snapshot tercatat':'Tercatat · di luar WR',
    status:verified?(hit?'MASUK ✓':'TIDAK'):(hit?'MASUK*':'TIDAK*'),
    statusClass:hit?'state-hit':'state-miss'});
  }
+ const count=tbody.rows.length;
+ const note=tbody.closest('.market-strip').querySelector('.market-strip-heading > div:first-child small');
+ note.textContent=count+' / 20 baris · Terbaru di atas';
 }
-
 function marketWR8(m,through){
  const valid=marketSnapshotCache.filter(s=>s.market===m&&s.eligible===true&&s.target<=through&&/^\d{4}$/.test(s.actual)&&typeof s.hit==='boolean');
  const n=valid.length,h=valid.filter(s=>s.hit).length;
@@ -313,7 +338,7 @@ function upgrade(source,online){
  <p>Ketiga metode memakai 35 rumus yang sama. V6 memakai bobot tetap dari data pelatihan. Setara membagi satu poin tiap rumus di antara digitnya. Adaptif menghitung kelebihan kecocokan terhadap acak dari maksimal 100 putaran uji sebelumnya, dibagi jumlah sampel ditambah 30, minimal 20 sampel. Bobot negatif menjadi nol. Jika semua nol, dipakai V6.</p>
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
- return source.replace('function drawTrackingRow(',parity8.toString()+'\n'+auditSource+'\n'+prior20.toString()+'\n'+marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
+ return source.replace('function drawTrackingRow(',parity8.toString()+'\n'+'window.localTracking8='+(!online)+';\n'+recordedRows.toString()+'\n'+prior20.toString()+'\n'+marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
  .replace(/  const priorRows=rows\.slice\(0,-1\);[\s\S]*?\n  }\n }\n}/,'  prior20(m,rows,cfg,results[m],tbody);\n }\n}')
  .replaceAll('<th scope="col">Kpl</th>','<th scope="col">Kpl</th><th scope="col">Kpl Ganjil / Genap</th>')
  .replaceAll('colspan="11"','colspan="12"')
@@ -330,7 +355,8 @@ function upgrade(source,online){
  }
  }
  const actual=document.createElement`)
- .replaceAll('Snapshot terbaru &amp; catatan sebelumnya','20 hasil terakhir · Terbaru di atas')
+ .replace(/\* Catatan lama dihitung ulang[^<]+/,'* Di luar WR. Tabel bertambah sejak pencatatan dimulai, maksimal 20 baris termasuk prediksi terbaru. Arsip lengkap tetap disimpan.')
+ .replaceAll('Snapshot terbaru &amp; catatan sebelumnya','Sejak awal pencatatan')
  .replace('</head>','<style>.track-scroll{max-height:min(62vh,540px);overflow:auto}.track-table thead th{position:sticky;top:0;z-index:2}</style></head>')
  .replace('tbody.replaceChildren();','tbody.replaceChildren();showWR8(m,tbody);')
  .replace('lead.append(strong,meta);',`const w=marketWR8(tbody.dataset.trackingRows,data.to.startsWith('No.')?'':data.to);
@@ -405,6 +431,16 @@ if(process.argv.includes('--self-test')){
  assert.throws(()=>checkMethods8([]));
  assert(Math.abs(accuracy8(3,5,.5).raw-.5)<1e-10);
  assert(Math.abs(accuracy8(0,10,.1).hi-.27753279986)<1e-9);
+ const demo=Array.from({length:25},(_,i)=>({date:'2026-11-'+String(i+1).padStart(2,'0'),result:String(i).padStart(4,'0')}));
+ const logs=demo.slice(1).map((r,i)=>({market:'Sydney',target:r.date,package:{base:demo[i].result},actual:r.result,created_at:r.date+'T05:00:00Z'}));
+ assert.equal(recordedRows('Sydney',demo,[]).length,0);
+ assert.equal(recordedRows('Sydney',demo,logs.slice(-2)).length,2);
+ assert.equal(recordedRows('Sydney',demo,[{...logs[0],created_at:'2026-11-03T00:00:00+07:00'}]).length,0);
+ assert.equal(recordedRows('Hongkong',demo,logs).length,0);
+ const full=recordedRows('Sydney',demo,logs);
+ assert.equal(full.length,19);
+ assert.equal(full[0].s.package.base,'0023');
+ assert.equal(full.at(-1).s.package.base,'0005');
  const page='<tr><td>16/12/2026</td><td>Rabu</td><td>8384</td></tr><tr><td>15 Desember 2026</td><td>Selasa</td><td>6850</td></tr><tr><td>17-12-2026</td><td>SYDNEY-2550</td><td>2067</td></tr>';
  const f=datedFeed(page,seed.Sydney.rows,'Sydney','2026-12-17');
  assert.equal(f[0].result,'2067');
