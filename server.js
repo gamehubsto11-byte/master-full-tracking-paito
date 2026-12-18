@@ -223,6 +223,23 @@ function panel(){
  renderEngine();
  update();
 }
+function prior20(m,rows,cfg,latest,tbody){
+ const known=new Map(archive.filter(x=>x.m===m&&x.d).map(x=>[x.i,x]));
+ const dateAt=i=>rows[i].date||(known.get(i+1)?.v===rows[i].result?known.get(i+1).d:'');
+ const weights=latest.detail.slice(0,-2).map(x=>x[2]);
+ for(let i=rows.length-2;i>=Math.max(0,rows.length-20);i--){
+  const from=dateAt(i),to=dateAt(i+1),actual=rows[i+1].result;
+  const snap=to&&marketSnapshotCache.find(s=>s.market===m&&s.target===to&&s.package?.base===rows[i].result);
+  const p=snap?snap.package:auditCalc(rows.slice(0,i+1),cfg.width,cfg.cut,weights);
+  const verified=snap?.eligible===true&&snap.actual===actual&&typeof snap.hit==='boolean';
+  const hit=verified?snap.hit:[p.main,p.reserve,p.head,p.tail].some(d=>actual.slice(-2).includes(d));
+  drawTrackingRow(tbody,{p,from:from||'No. '+(i+1),to:to||'No. '+(i+2),actual,
+   label:verified?'Snapshot tercatat':'Catatan lama*',
+   status:verified?(hit?'MASUK ✓':'TIDAK'):(hit?'MASUK*':'TIDAK*'),
+   statusClass:hit?'state-hit':'state-miss'});
+ }
+}
+
 function marketWR8(m,through){
  const valid=marketSnapshotCache.filter(s=>s.market===m&&s.eligible===true&&s.target<=through&&/^\d{4}$/.test(s.actual)&&typeof s.hit==='boolean');
  const n=valid.length,h=valid.filter(s=>s.hit).length;
@@ -273,9 +290,12 @@ function upgrade(source,online){
  <p>Ketiga metode memakai 35 rumus yang sama. V6 memakai bobot tetap dari data pelatihan. Setara membagi satu poin tiap rumus di antara digitnya. Adaptif menghitung kelebihan kecocokan terhadap acak dari maksimal 100 putaran uji sebelumnya, dibagi jumlah sampel ditambah 30, minimal 20 sampel. Bobot negatif menjadi nol. Jika semua nol, dipakai V6.</p>
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
- return source.replace('function drawTrackingRow(',marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
+ return source.replace('function drawTrackingRow(',auditSource+'\n'+prior20.toString()+'\n'+marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
+ .replace(/  const priorRows=rows\.slice\(0,-1\);[\s\S]*?\n  }\n }\n}/,'  prior20(m,rows,cfg,results[m],tbody);\n }\n}')
+ .replaceAll('Snapshot terbaru &amp; catatan sebelumnya','20 hasil terakhir · Terbaru di atas')
+ .replace('</head>','<style>.track-scroll{max-height:min(62vh,540px);overflow:auto}.track-table thead th{position:sticky;top:0;z-index:2}</style></head>')
  .replace('tbody.replaceChildren();','tbody.replaceChildren();showWR8(m,tbody);')
- .replace('lead.append(strong,meta);',`const w=marketWR8(tbody.dataset.trackingRows,data.to);
+ .replace('lead.append(strong,meta);',`const w=marketWR8(tbody.dataset.trackingRows,data.to.startsWith('No.')?'':data.to);
  const badge=document.createElement('small');badge.className='row-wr';
  badge.textContent=w.label+(w.n?' · '+w.h+'/'+w.n:'')+(data.actual?' · hingga tanggal hasil':' · sementara');
  lead.append(strong,meta,badge);`)
