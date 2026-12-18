@@ -8,7 +8,7 @@ const script=Array.from(html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/
 if(!script||!script.includes('const seed=JSON.parse'))throw Error('Mesin V6 tidak ditemukan');
 const calculate=new Function(script.slice(0,script.indexOf('const seed=JSON.parse'))+'\nreturn calculate;')();
 const SOURCES={Hongkong:['https://hkwap.store/','https://menarahk.site/'],Sydney:['https://sydneywap.online/','https://sydneyviptours.online/'],Singapore:['https://sgpsku.live/','https://tarikpaito.com/']};
-const dateNow=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const dateNow=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function nextDate(m,date){const d=new Date(date+'T12:00:00Z');do{d.setUTCDate(d.getUTCDate()+1)}while(m==='Singapore'&&[2,5].includes(d.getUTCDay()));return d.toISOString().slice(0,10)}
 function nextPos(r,width){return {w:r.w+Number(r.c===width-1),c:(r.c+1)%width}}
 function expectedCol(m,date){const d=new Date(date+'T12:00:00Z').getUTCDay();return m==='Singapore'?[1,3,4,6,0].indexOf(d):(d+6)%7}
@@ -17,8 +17,63 @@ function parseGrid(src,width){const t=src.match(/<table\b[^>]*\bid\s*=\s*["']dra
 // Locate a UNIQUE ten-result anchor in the identical weekday columns. Reject gaps,
 // conflicts, ambiguous anchors, or future dates. Calendar dates inferred from anchor.
 function aligned(m,rows,grid,width,today){const anchor=rows.slice(-10);if(anchor.length!==10)throw Error('Anchor kurang');const last=anchor.at(-1),flat=grid.flat(),hits=[];if(expectedCol(m,last.date)!==last.c)throw Error('Kolom kalender tidak konsisten');for(let i=9;i<flat.length;i++){if(i%width!==last.c)continue;let ok=true;for(const a of anchor){let offset=(last.w-a.w)*width+last.c-a.c;if(i-offset<0||flat[i-offset]!==a.result){ok=false;break}}if(ok)hits.push(i)}if(hits.length!==1)throw Error('Anchor 10 result tidak unik/cocok');let out=[],d=last.date;for(let j=hits[0]+1;j<flat.length&&out.length<30;j++){if(!flat[j]){if(flat.slice(j+1).some(Boolean))throw Error('Sumber memiliki celah setelah anchor');break}d=nextDate(m,d);if(d>today)throw Error('Tanggal hasil melewati hari ini');if(j%width!==expectedCol(m,d))throw Error('Hari sumber tidak konsisten');out.push({date:d,result:flat[j]})}return out}
-async function fetchGrid(url,width){const r=await fetch(url,{signal:AbortSignal.timeout(10000),redirect:'error',headers:{'Accept':'text/html','User-Agent':'PaitoArchiveReader/1.0'}});if(!r.ok)throw Error('HTTP '+r.status);if(!(r.headers.get('content-type')||'').includes('html'))throw Error('Bukan HTML');let b=[],n=0;for await(const c of r.body){n+=c.length;if(n>2500000)throw Error('HTML terlalu besar');b.push(Buffer.from(c))}return parseGrid(Buffer.concat(b).toString('utf8'),width)}
+async function fetchHTML(url){const r=await fetch(url,{signal:AbortSignal.timeout(10000),redirect:'error',headers:{'Accept':'text/html','User-Agent':'PaitoArchiveReader/1.0'}});if(!r.ok)throw Error('HTTP '+r.status);if(!(r.headers.get('content-type')||'').includes('html'))throw Error('Bukan HTML');let b=[],n=0;for await(const c of r.body){n+=c.length;if(n>2500000)throw Error('HTML terlalu besar');b.push(Buffer.from(c))}return Buffer.concat(b).toString('utf8')}
 function merge(m,records){const cfg=seed[m],rows=cfg.rows.map(r=>({...r}));for(const x of records){const p=rows.at(-1);if(x.date!==nextDate(m,p.date)||!/^\d{4}$/.test(x.result))throw Error('Urutan database tidak valid');rows.push({...nextPos(p,cfg.width),date:x.date,result:x.result})}return rows}
+const extraFeeds={
+ Sydney:['https://angkahokiofficial.com/data/sdy/','https://grab4dofficial.com/keluaran/sdy/','https://livedrawsdy.work/data20syd.php'],
+ Hongkong:['https://angkahokiofficial.com/data/hk/'],
+ Singapore:['https://angkahokiofficial.com/data/sgp/']
+};
+function datedFeed(src,rows,m,today){
+ const records=new Map(),months='jan feb mar apr mei jun jul agu sep okt nov des'.split(' ');
+ const plain=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').trim().replace(/\s+/g,' ');
+ for(const tr of src.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+  const cells=Array.from(tr[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi),x=>plain(x[1]));
+  const a=cells[0]?.match(/^(\d{1,2})[ /-]([a-z]+|\d{1,2})[ /-](20\d\d)$/i);
+  if(!a)continue;
+  const month=Number(a[2])||months.indexOf(a[2].slice(0,3).toLowerCase())+1;
+  const date=a[3]+'-'+String(month).padStart(2,'0')+'-'+a[1].padStart(2,'0');
+  const value=(/^(senin|selasa|rabu|kamis|jumat|jum.at|sabtu|minggu|sydney-\d+)$/i.test(cells[1])?cells[2]:cells[1])?.replace(/\s/g,'');
+  if(!/^\d{4}$/.test(value)||date>today)continue;
+  if(records.has(date)&&records.get(date)!==value)throw Error('Konflik pada tanggal '+date);
+  records.set(date,value);
+ }
+ let date=rows.at(-1).date;
+ for(let i=1;i<=2;i++){
+  if(records.get(date)!==rows.at(-i).result)throw Error('Dua hasil terakhir belum cocok');
+  do{date=new Date(Date.parse(date)-86400000).toISOString().slice(0,10)}while(expectedCol(m,date)<0);
+ }
+ const out=[];
+ for(date=nextDate(m,rows.at(-1).date);records.has(date)&&out.length<30;date=nextDate(m,date))out.push({date,result:records.get(date)});
+ return out;
+}
+function consensus(feeds){
+ let active=feeds.filter(x=>x.rows),matched=[];
+ if(active.length<2)throw Error('Hanya '+active.length+' sumber terbaca. Menunggu dua sumber.');
+ for(let i=0;i<30;i++){
+  const votes=active.filter(x=>x.rows[i]);
+  if(new Set(votes.map(x=>x.rows[i].date+'-'+x.rows[i].result)).size>1)throw Error('Hasil berbeda pada '+votes[0].rows[i].date);
+  if(votes.length<2)break;
+  matched.push({...votes[0].rows[i],urls:votes.map(x=>x.url)});
+ }
+ return matched;
+}
+async function collect(m,rows,width){
+ const today=dateNow();
+ const feeds=await Promise.all([...SOURCES[m],...extraFeeds[m]].map(async url=>{
+  try{
+   const html=await fetchHTML(url);
+   const items=SOURCES[m].includes(url)?aligned(m,rows,parseGrid(html,width),width,today):datedFeed(html,rows,m,today);
+   return {url,rows:items};
+  }catch(e){return {url,error:e.message}}
+ }));
+ const count=feeds.filter(x=>x.rows).length;
+ console.info('Feed '+m+' '+feeds.map(x=>new URL(x.url).hostname+' '+(x.rows?'OK '+x.rows.length:x.error)).join(' | '));
+ const matched=consensus(feeds);
+ const pending=feeds.some(x=>x.rows?.length>matched.length);
+ return {matched,count,pending};
+}
+
 function matchSources(a,b){let out=[];for(let i=0;i<Math.min(a.length,b.length);i++){if(a[i].date!==b[i].date||a[i].result!==b[i].result)throw Error('Dua sumber berbeda — tidak disimpan');out.push(a[i])}return out}
 function packet(m,rows){const cfg=seed[m],r=calculate(rows,cfg.width,cfg.cut);return {target:nextDate(m,rows.at(-1).date),base:r.base,main:r.main,reserve:r.reserve,head:r.head,tail:r.tail,bbfs:r.bbfs,pair:r.pair,twin:r.twin,sniper:r.sniper,detail:r.detail}}
 function score(p,result){return [...new Set([p.main,p.reserve,p.head,p.tail])].some(d=>result.slice(-2).includes(d))}
@@ -60,6 +115,30 @@ function evaluate(b,r){
  const y=r.slice(-2);
  return [y.includes(b[0]),b[2]===y[0],b[3]===y[1],[...y].every(d=>b.includes(d)),b.slice(0,2)===y,[b[0]+b[1],b[1]+b[0]].includes(y)];
 }
+function refreshArchive(){
+ const markets=Object.keys(seed);
+ const all=markets.map(m=>[m,entryRows(m)]).sort((a,b)=>b[1].at(-1).date.localeCompare(a[1].at(-1).date)||a[0].localeCompare(b[0]));
+ const known=new Map(archive.filter(x=>x.d).map(x=>[x.m+'-'+x.i+'-'+x.v,x.d]));
+ const data=all.flatMap(([m,r])=>r.map((x,i)=>({m,i:i+1,d:x.date||known.get(m+'-'+(i+1)+'-'+x.result)||'',v:x.result})));
+ const changed=archive.length!==data.length||all.some(([m,r])=>archive.filter(x=>x.m===m).at(-1)?.v!==r.at(-1).result);
+ if(changed){archive.splice(0,archive.length,...data);pg=0}
+ const stats=document.querySelectorAll('.stats b');
+ [data.length,all.reduce((s,[m,r])=>s+r.length-seed[m].cut,0),data.filter(x=>x.d).length].forEach((v,i)=>stats[i].textContent=v.toLocaleString('id-ID'));
+ const box=document.getElementById('dates71');
+ const fmt=d=>new Date(d+'T12:00:00Z').toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'});
+ const lines=all.map(([m,rows])=>{
+  const last=rows.at(-1),target=nextDate(m,last.date);
+  const a=document.createElement('button');a.type='button';
+  a.innerHTML='<small>'+m+'</small><b>'+last.result+'</b><span>'+fmt(last.date)+'</span><small>Berikutnya · '+fmt(target)+'</small>';
+  a.onclick=()=>{const s=document.getElementById('market7');s.value=m;s.dispatchEvent(new Event('change'));document.getElementById('audit7').scrollIntoView({behavior:'smooth'})};
+  return a;
+ });
+ box.replaceChildren(...lines);
+ const m=document.getElementById('market7').value;
+ if(el('market').value!==m){el('market').value=m;pg=0;el('search').value=''}
+ draw();
+}
+
 function panel(){
  const root=document.getElementById('audit7'),q=id=>root.querySelector('#'+id);
  const names=['V6 berbobot','Setara','Adaptif 100'],metrics=['Tunggal','Kepala','Ekor','BBFS 5','2D tepat','2D bolak-balik'];
@@ -68,6 +147,7 @@ function panel(){
  let key='',data,exportRows;
  function render(){
   const m=q('market7').value,c=seed[m],rows=entryRows(m),last=rows.at(-1);
+  refreshArchive();
   const k=m+JSON.stringify(rows.slice(c.cut));
   if(k!==key){data=auditSeries(rows,c.width,c.cut,auditCalc);key=k}
   const n=Number(q('window7').value),h=data.history.slice(-n),N=h.length;
@@ -108,6 +188,10 @@ function panel(){
 }
 function upgrade(source,online){
  const box=`<style>
+ #dates71{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px;margin:12px 0}
+ #dates71 button{display:grid;text-align:left;grid-template-columns:1fr auto;align-items:center;background:#122234;padding:14px;border:1px solid #335366;color:#fff}
+ #dates71 button:hover{border-color:#6fe2c5}#dates71 b{font-size:27px;letter-spacing:2px;color:#82e4c8;grid-row:1/3;grid-column:2}
+ #dates71 small:first-child{font-size:15px;font-weight:700;color:#f0ce91}#dates71 small:last-child{grid-column:1/-1;margin-top:6px}
  #audit7{border-top:3px solid #5dd9bc;margin:18px 0;padding:clamp(12px,2vw,24px);background:linear-gradient(130deg,#132736,#111b29 60%);font-variant-numeric:tabular-nums}
  #audit7 h2{font-size:22px;margin:0}#audit7 h3{margin:18px 0 2px}#audit7 p{margin:5px 0 12px;color:#b6c9db}
  #audit7 .tools7{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#audit7 select,#audit7 button{font-size:14px;padding:9px 12px}
@@ -118,7 +202,7 @@ function upgrade(source,online){
  #audit7 td:first-child,#audit7 th:first-child{text-align:left}#audit7 td:nth-child(2){color:#f7d48d}
  #audit7 .scroll7{overflow:auto;max-height:470px}#audit7 summary{cursor:pointer;font-weight:650;color:#8ae4d0}#audit7 details{margin-top:14px}#locked7{border-left:2px solid #e5bd72;padding-left:12px;margin-top:14px!important}
  @media(max-width:760px){#cards7{grid-template-columns:repeat(3,1fr)}#cards7 div{padding:7px}#audit7 .scroll7{max-width:calc(100vw - 64px)}}
- </style><section id="audit7"><small class="gold">V7 &nbsp; / &nbsp; EVALUASI PER PASARAN</small>
+ </style><h2 style="margin-top:18px">Hasil terbaru</h2><div id="dates71"></div><section id="audit7"><small class="gold">V7 &nbsp; / &nbsp; EVALUASI PER PASARAN</small>
  <h2>Bedah rumus</h2><p id="info7">Memuat hasil…</p>
  <div class="tools7"><select id="market7" aria-label="Pasaran"><option>Hongkong</option><option>Sydney</option><option>Singapore</option></select>
  <select id="window7" aria-label="Periode uji">${[5,7,14,30,100,0].map(n=>'<option value="'+n+'" '+(!n?'selected':'')+'>'+(n?n+' putaran':'Semua putaran uji')+'</option>').join('')}</select><button id="csv7">Unduh CSV ↓</button></div>
@@ -129,21 +213,49 @@ function upgrade(source,online){
  <p>Ketiga metode memakai 35 rumus yang sama. V6 memakai bobot tetap dari data pelatihan. Setara membagi satu poin tiap rumus di antara digitnya. Adaptif menghitung kelebihan kecocokan terhadap acak dari maksimal 100 putaran uji sebelumnya, dibagi jumlah sampel ditambah 30, minimal 20 sampel. Bobot negatif menjadi nol. Jika semua nol, dipakai V6.</p>
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
- return source.replace('Tracking Lokal V6','V7').replace('TRACKING LOKAL · V6 · 16 DESEMBER 2026',online?'V7 · SERVER':'V7 · LOKAL')
+ return source.replace('Tracking Lokal V6','V7.1')
+ .replace('V7 · Audit tiga pasaran','V7.1 · Audit tiga pasaran')
+ .replace('Target holdout','Putaran uji')
+ .replace('Audit V6 — 5 komponen','Audit V6 · data awal')
+ .replace('Lihat 37 metode per pasaran','Lihat 35 rumus dan 2 gabungan')
+ .replace('Ekspor semua arsip','Ekspor terbaru dulu')
+ .replace('...archive.map(x=>[x.m,x.i,x.d,x.v])','...Object.keys(seed).flatMap(m=>archive.filter(x=>x.m===m).reverse().map(x=>[x.m,x.i,x.d,x.v]))')
+ .replace('...h.map(x=>[m,x.i,x.date,x.actual','...h.slice().reverse().map(x=>[m,x.i,x.date||archive.find(v=>v.m===m&&v.i===x.i)?.d||"",x.actual')
+ .replace('Belum ada Auto Collector, database bersama, atau WR prospektif.',online?'Server memeriksa sumber selama layanan aktif.':'Data lokal disimpan di perangkat ini.')
+ .replace('Simulasi berdasarkan arsip dan bobot validasi terkunci. Hasil terbaru di sini adalah snapshot arsip, bukan hasil live. Input manual disimpan hanya di browser perangkat ini.',online?'Menggunakan hasil tersimpan dan bobot V6.':'Simulasi lokal dengan bobot V6.')
+ .replace("document.querySelector('main').prepend(syncBox)","document.querySelector('header').after(syncBox)")
+ .replace("if(sync)sync.after(section);else main.prepend(section)","main.append(section)")
+ .replace("document.querySelector('header').after(syncBox)","document.getElementById('dates71').after(syncBox)")
+ .replace("saved=JSON.parse(localStorage.getItem('paito-local-v1')||'{}')",online?"saved={}":"saved=JSON.parse(localStorage.getItem('paito-local-v1')||'{}')")
+ .replace("for(const x of form.elements)x.disabled=false","for(const x of form.elements)x.disabled=true")
+ .replace("const setNote=x=>","for(const x of form.elements)x.disabled=true;const setNote=x=>")
+ .replace("new Date().toLocaleString('id-ID')","(s.checkedAt?new Date(s.checkedAt).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'pemeriksaan awal')")
+ .replace('Database server tersambung · ','Pemeriksaan sumber · ')
+ .replace('WR hanya snapshot yang dicatat sebelum tanggal target; bukan jaminan hasil undian. Tanggal collector mengikuti anchor kalender seri komunitas.','Pemeriksaan tiap 2 menit saat server aktif. Hasil baru membutuhkan dua sumber yang cocok. Status 4 pilihan hanya memakai catatan sebelum tanggal target.')
+ .replace("p.append(note);box.append(p)","p.append(note);if(!v.prize6){const last=entryRows(market).at(-1);p.append(' · Arsip 4D '+last.date+' · '+last.result)}box.append(p)")
+ .replace("const update=()=>{","const update=()=>{").replace('TRACKING LOKAL · V6 · 16 DESEMBER 2026',online?'V7.1 · SERVER':'V7.1 · LOKAL')
  .replace('V6 · Audit historis &amp; arsip tiga pasaran','V7 · Audit tiga pasaran · Mesin utama V6')
  .replace("fetch('/api/state',{cache:'no-store'})",'Promise.reject()')
  .replace('Mesin 37 metode','35 rumus + 2 gabungan')
- .replace(/<div class="note">.*?<\/div>/,box+'<div class="note">'+(online?'Periksa status sinkronisasi di atas. ':'Salinan lokal tanpa sinkronisasi server. Hongkong dilengkapi 6695 dan 8148 jika belum ada tambahan lokal. ')+'Simulasi historis tidak menjamin hasil berikutnya.</div>')
+ .replace(/<div class="note">.*?<\/div>/,box+'<div class="note">'+(online?'Periksa status sinkronisasi di atas. ':'Salinan lokal tanpa sinkronisasi server. Data hingga 17 Desember 2026 jika belum ada tambahan lokal. ')+'Simulasi historis tidak menjamin hasil berikutnya.</div>')
  .replace("function renderEngine(){","function renderEngine(){window.refreshAudit?.();")
  .replace("saved=s.records;","saved=s.records;marketSnapshotCache=s.snapshots;")
  .replace("WR prospektif: ","Kecocokan 4 pilihan: ")
- .replace('</body>','<script>(()=>{'+auditSource+';'+auditSeries.toString()+';'+evaluate.toString()+';('+panel.toString()+')()})()</script></body>');
+ .replace('</body>','<script>(()=>{'+auditSource+';'+auditSeries.toString()+';'+evaluate.toString()+';'+refreshArchive.toString()+';('+panel.toString()+')()})()</script></body>');
 }
 
 if(process.argv.includes('--portable')){
- fs.writeFileSync('MASTER-PAITO-V7.html',upgrade(html.replace("function entryRows(m)",'if(!saved.Hongkong?.length)saved.Hongkong=[{"date":"2026-12-16","result":"6695"},{"date":"2026-12-17","result":"8148"}];function entryRows(m)').replace("fetch('/api/state',{cache:'no-store'})","Promise.reject()"),false));process.exit(0)
+ fs.writeFileSync('MASTER-PAITO-V7.html',upgrade(html.replace("function entryRows(m)",'if(!saved.Hongkong?.length)saved.Hongkong=[{"date":"2026-12-16","result":"6695"},{"date":"2026-12-17","result":"8148"}];if(!saved.Sydney?.length)saved.Sydney=[{"date":"2026-12-17","result":"2067"}];if(!saved.Singapore?.length)saved.Singapore=[{"date":"2026-12-17","result":"3060"}];function entryRows(m)').replace("fetch('/api/state',{cache:'no-store'})","Promise.reject()"),false));process.exit(0)
 }
 if(process.argv.includes('--self-test')){
+ const page='<tr><td>16/12/2026</td><td>Rabu</td><td>8384</td></tr><tr><td>15 Desember 2026</td><td>Selasa</td><td>6850</td></tr><tr><td>17-12-2026</td><td>SYDNEY-2550</td><td>2067</td></tr>';
+ const f=datedFeed(page,seed.Sydney.rows,'Sydney','2026-12-17');
+ assert.equal(f[0].result,'2067');
+ assert.equal(datedFeed(page,seed.Sydney.rows,'Sydney','2026-12-16').length,0);
+ assert.throws(()=>consensus([{rows:f},{error:'down'}]));
+ assert.equal(consensus([{url:'a',rows:f},{url:'b',rows:f},{error:'down'}])[0].urls.length,2);
+ assert.throws(()=>consensus([{rows:f},{rows:[{...f[0],result:'0000'}]}]));
+ assert.equal(nextDate('Singapore','2026-12-17'),'2026-12-19');
  for(const [m,c] of Object.entries(seed)){
   const series=auditSeries(c.rows,c.width,c.cut,auditCalc);
   assert.equal(series.history.length,c.rows.length-c.cut);
@@ -170,8 +282,8 @@ let lastAttempt=0,running=null,status={};
 async function init(){await pool.query(`CREATE TABLE IF NOT EXISTS paito_records(market text NOT NULL,date date NOT NULL,result char(4) NOT NULL CHECK(result ~ '^[0-9]{4}$'),sources jsonb NOT NULL,created_at timestamptz DEFAULT now(),PRIMARY KEY(market,date));CREATE TABLE IF NOT EXISTS paito_snapshots(market text NOT NULL,target date NOT NULL,package jsonb NOT NULL,created_at timestamptz DEFAULT now(),eligible boolean NOT NULL,actual char(4),hit boolean,PRIMARY KEY(market,target));`);for(const m of Object.keys(seed)){const rows=merge(m,await records(pool,m));await saveSnapshot(pool,m,rows)}}
 async function records(db,m){return (await db.query("SELECT to_char(date,'YYYY-MM-DD') AS date,result FROM paito_records WHERE market=$1 ORDER BY date",[m])).rows}
 async function saveSnapshot(db,m,rows){const p=packet(m,rows);await db.query(`INSERT INTO paito_snapshots(market,target,package,eligible) VALUES($1,$2,$3, (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date < $2::date) ON CONFLICT DO NOTHING`,[m,p.target,JSON.stringify(p)]);}
-async function updateMarket(m){const cfg=seed[m],before=await records(pool,m),rows=merge(m,before),urls=SOURCES[m];const grids=await Promise.all(urls.map(async url=>{try{return await fetchGrid(url,cfg.width)}catch(e){throw Error('Sumber '+new URL(url).hostname+': '+String(e.message||e))}}));const a=aligned(m,rows,grids[0],cfg.width,dateNow()),b=aligned(m,rows,grids[1],cfg.width,dateNow());const matched=matchSources(a,b);if(!matched.length){status[m]={state:'belum ada hasil baru yang cocok',checked:new Date().toISOString(),last:rows.at(-1).date};console.info('Collector '+m+': belum ada hasil baru yang cocok, terakhir '+rows.at(-1).date);return}const db=await pool.connect();try{await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[m]);const current=await records(db,m);if(JSON.stringify(current)!==JSON.stringify(before))throw Error('Data berubah; ulang pada pemeriksaan berikutnya');for(const x of matched){const last=rows.at(-1);if(x.date!==nextDate(m,last.date))throw Error('Tanggal tidak berurutan');await db.query('INSERT INTO paito_records(market,date,result,sources) VALUES($1,$2,$3,$4)',[m,x.date,x.result,JSON.stringify(urls)]);const old=(await db.query('SELECT package,eligible FROM paito_snapshots WHERE market=$1 AND target=$2',[m,x.date])).rows[0];if(old)await db.query('UPDATE paito_snapshots SET actual=$3,hit=$4 WHERE market=$1 AND target=$2 AND actual IS NULL',[m,x.date,x.result,old.eligible?score(old.package,x.result):null]);rows.push({...nextPos(last,cfg.width),...x});await saveSnapshot(db,m,rows)}await db.query('COMMIT');status[m]={state:'dua sumber cocok (tanggal berdasarkan anchor)',checked:new Date().toISOString(),last:rows.at(-1).date,added:matched.length};console.info('Collector '+m+': tersimpan '+matched.length+' hasil tervalidasi, terakhir '+rows.at(-1).date)}catch(e){await db.query('ROLLBACK');throw e}finally{db.release()}}
-async function refresh(){if(running)return running;if(Date.now()-lastAttempt<600000)return;lastAttempt=Date.now();running=(async()=>{for(const m of Object.keys(seed)){try{await updateMarket(m)}catch(e){status[m]={state:'ditahan: '+String(e.message).slice(0,180),checked:new Date().toISOString()};console.warn('Collector '+m+' ditahan: '+String(e.message).slice(0,200));}}})().finally(()=>{running=null});return running}
+async function updateMarket(m){const cfg=seed[m],before=await records(pool,m),rows=merge(m,before);const {matched,count,pending}=await collect(m,rows,cfg.width);if(!matched.length){status[m]={state:count+' sumber terbaca · '+(pending?'menunggu konfirmasi kedua':'belum ada tambahan'),checked:new Date().toISOString(),last:rows.at(-1).date};console.info('Collector '+m+': belum ada hasil baru yang cocok, terakhir '+rows.at(-1).date+' '+rows.at(-1).result);return}const db=await pool.connect();try{await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[m]);const current=await records(db,m);if(JSON.stringify(current)!==JSON.stringify(before))throw Error('Data berubah; ulang pada pemeriksaan berikutnya');for(const x of matched){const last=rows.at(-1);if(x.date!==nextDate(m,last.date))throw Error('Tanggal tidak berurutan');await db.query('INSERT INTO paito_records(market,date,result,sources) VALUES($1,$2,$3,$4)',[m,x.date,x.result,JSON.stringify(x.urls)]);const old=(await db.query('SELECT package,eligible FROM paito_snapshots WHERE market=$1 AND target=$2',[m,x.date])).rows[0];if(old)await db.query('UPDATE paito_snapshots SET actual=$3,hit=$4 WHERE market=$1 AND target=$2 AND actual IS NULL',[m,x.date,x.result,old.eligible?score(old.package,x.result):null]);rows.push({...nextPos(last,cfg.width),date:x.date,result:x.result});await saveSnapshot(db,m,rows)}await db.query('COMMIT');status[m]={state:'hasil cocok di minimal dua sumber',checked:new Date().toISOString(),last:rows.at(-1).date,added:matched.length};console.info('Collector '+m+': tersimpan '+matched.length+' hasil tervalidasi, terakhir '+rows.at(-1).date+' '+rows.at(-1).result)}catch(e){await db.query('ROLLBACK');throw e}finally{db.release()}}
+async function refresh(){if(running)return running;if(Date.now()-lastAttempt<120000)return;lastAttempt=Date.now();running=(async()=>{await Promise.all(Object.keys(seed).map(async m=>{try{await updateMarket(m)}catch(e){status[m]={state:'ditahan: '+String(e.message).slice(0,180),checked:new Date().toISOString()};console.warn('Collector '+m+' ditahan: '+String(e.message).slice(0,200));}}))})().finally(()=>{running=null});return running}
 async function state(){const all={};for(const m of Object.keys(seed))all[m]=await records(pool,m);const snapshots=(await pool.query("SELECT market,to_char(target,'YYYY-MM-DD') AS target,package,created_at,eligible,actual,hit FROM paito_snapshots ORDER BY target DESC")).rows;const wr=(await pool.query('SELECT market,count(*)::int AS total,count(*) FILTER (WHERE hit)::int AS hits FROM paito_snapshots WHERE eligible AND hit IS NOT NULL GROUP BY market')).rows;return {ok:true,records:all,snapshots,wr,collector:status,running:!!running,checkedAt:lastAttempt?new Date(lastAttempt).toISOString():null}}
 const inject=`<script>
 (()=>{let syncBox=document.createElement('section');syncBox.innerHTML='<h2>Sinkronisasi server</h2><p id="sync-note" class="muted">Menghubungkan database…</p><div id="sync-summary"></div><button id="sync-now">Periksa result baru</button><p class="muted">WR hanya snapshot yang dicatat sebelum tanggal target; bukan jaminan hasil undian. Tanggal collector mengikuti anchor kalender seri komunitas.</p>';document.querySelector('main').prepend(syncBox);let inFlight=false,serverReady=false;const form=document.getElementById('entry-form');const setNote=x=>document.getElementById('sync-note').textContent=x;async function sync(trigger){if(inFlight)return;inFlight=true;try{const r=await fetch('/api/state'+(trigger?'?refresh=1':''),{cache:'no-store',signal:AbortSignal.timeout(50000)});if(!r.ok)throw Error('HTTP '+r.status);const s=await r.json();if(!s.ok)throw Error('DB unavailable');saved=s.records;serverReady=true;for(const x of form.elements)x.disabled=true;document.getElementById('entry-status').textContent='Mode server: input lokal dinonaktifkan; hanya hasil dua sumber yang ditambahkan.';renderEngine();setNote('Database server tersambung · '+new Date().toLocaleString('id-ID')+(s.running?' · collector berjalan':''));const dest=document.getElementById('sync-summary');dest.replaceChildren();for(const [m,v] of Object.entries(s.records)){const p=document.createElement('p'),w=s.wr.find(x=>x.market===m);p.textContent=m+' · '+(v.at(-1)?.date||seed[m].rows.at(-1).date)+' · '+(s.collector[m]?.state||'belum diperiksa')+' · WR prospektif: '+(w?w.hits+'/'+w.total+' ('+(100*w.hits/w.total).toFixed(1)+'%)':'belum ada sampel');dest.append(p)}}catch(e){setNote('Sinkronisasi gagal: '+e.message+'. Tampilan terakhir tidak dianggap data baru.');if(!serverReady){for(const x of form.elements)x.disabled=false}}finally{inFlight=false}}document.getElementById('sync-now').onclick=()=>sync(true);sync(true);setInterval(()=>{if(document.visibilityState==='visible')sync(true)},120000);})();
@@ -247,6 +359,6 @@ init().then(()=>{http.createServer(serve).listen(Number(process.env.PORT||10000)
   // Run once at startup, then while this free-tier instance is awake.
   // Safety checks and two-source verification remain mandatory.
   refresh().catch(e=>console.warn('Collector startup gagal:',String(e.message||e).slice(0,200)));
-  const collectorTimer=setInterval(()=>{refresh().catch(e=>console.warn('Collector timer gagal:',String(e.message||e).slice(0,200)));checkReferenceFeeds().catch(e=>console.warn('Ball reader:',String(e.message||e).slice(0,160)))},10*60*1000);
+  const collectorTimer=setInterval(()=>{refresh().catch(e=>console.warn('Collector timer gagal:',String(e.message||e).slice(0,200)));checkReferenceFeeds().catch(e=>console.warn('Ball reader:',String(e.message||e).slice(0,160)))},2*60*1000);
   collectorTimer.unref();
 });}).catch(e=>{console.error('Startup failed',e.code||e.name);process.exit(1)});
