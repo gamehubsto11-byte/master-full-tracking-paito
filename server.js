@@ -214,6 +214,12 @@ function upgrade(source,online){
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
  return source.replace('Tracking Lokal V6','V7.1')
+ .replace('<head>',online?'<head><style>main:not(.ready71)>:not(header):not(#sync71){display:none!important}</style>':'<head>')
+ .replace("syncBox.innerHTML=", "syncBox.id='sync71';syncBox.innerHTML=")
+ .replace("renderEngine();setNote(", "renderEngine();document.querySelector('main').classList.add('ready71');setNote(")
+ .replace("if(!serverReady){", "if(!serverReady){document.querySelector('main').classList.remove('ready71');")
+ .replace("sync(true);setInterval", "sync(false).then(()=>sync(true));setInterval")
+ .replace('V7 &nbsp; /','V7.1 &nbsp; /')
  .replace('V7 · Audit tiga pasaran','V7.1 · Audit tiga pasaran')
  .replace('Target holdout','Putaran uji')
  .replace('Audit V6 — 5 komponen','Audit V6 · data awal')
@@ -234,10 +240,10 @@ function upgrade(source,online){
  .replace('WR hanya snapshot yang dicatat sebelum tanggal target; bukan jaminan hasil undian. Tanggal collector mengikuti anchor kalender seri komunitas.','Pemeriksaan tiap 2 menit saat server aktif. Hasil baru membutuhkan dua sumber yang cocok. Status 4 pilihan hanya memakai catatan sebelum tanggal target.')
  .replace("p.append(note);box.append(p)","p.append(note);if(!v.prize6){const last=entryRows(market).at(-1);p.append(' · Arsip 4D '+last.date+' · '+last.result)}box.append(p)")
  .replace("const update=()=>{","const update=()=>{").replace('TRACKING LOKAL · V6 · 16 DESEMBER 2026',online?'V7.1 · SERVER':'V7.1 · LOKAL')
- .replace('V6 · Audit historis &amp; arsip tiga pasaran','V7 · Audit tiga pasaran · Mesin utama V6')
+ .replace('V6 · Audit historis &amp; arsip tiga pasaran','V7.1 · Audit tiga pasaran · Mesin utama V6')
  .replace("fetch('/api/state',{cache:'no-store'})",'Promise.reject()')
  .replace('Mesin 37 metode','35 rumus + 2 gabungan')
- .replace(/<div class="note">.*?<\/div>/,box+'<div class="note">'+(online?'Periksa status sinkronisasi di atas. ':'Salinan lokal tanpa sinkronisasi server. Data hingga 17 Desember 2026 jika belum ada tambahan lokal. ')+'Simulasi historis tidak menjamin hasil berikutnya.</div>')
+ .replace(/<div class="note">.*?<\/div>/,box+'<div class="note">'+(online?'Periksa status sinkronisasi di atas. ':'Salinan lokal tanpa sinkronisasi server. Sydney hingga 18 Desember 2026, Hongkong dan Singapore hingga 17 Desember 2026 jika belum ada tambahan lokal. ')+'Simulasi historis tidak menjamin hasil berikutnya.</div>')
  .replace("function renderEngine(){","function renderEngine(){window.refreshAudit?.();")
  .replace("saved=s.records;","saved=s.records;marketSnapshotCache=s.snapshots;")
  .replace("WR prospektif: ","Kecocokan 4 pilihan: ")
@@ -245,7 +251,7 @@ function upgrade(source,online){
 }
 
 if(process.argv.includes('--portable')){
- fs.writeFileSync('MASTER-PAITO-V7.html',upgrade(html.replace("function entryRows(m)",'if(!saved.Hongkong?.length)saved.Hongkong=[{"date":"2026-12-16","result":"6695"},{"date":"2026-12-17","result":"8148"}];if(!saved.Sydney?.length)saved.Sydney=[{"date":"2026-12-17","result":"2067"}];if(!saved.Singapore?.length)saved.Singapore=[{"date":"2026-12-17","result":"3060"}];function entryRows(m)').replace("fetch('/api/state',{cache:'no-store'})","Promise.reject()"),false));process.exit(0)
+ fs.writeFileSync('MASTER-PAITO-V7.html',upgrade(html.replace("function entryRows(m)",'if(!saved.Hongkong?.length)saved.Hongkong=[{"date":"2026-12-16","result":"6695"},{"date":"2026-12-17","result":"8148"}];if(!saved.Sydney?.length)saved.Sydney=[{"date":"2026-12-17","result":"2067"},{"date":"2026-12-18","result":"2769"}];if(!saved.Singapore?.length)saved.Singapore=[{"date":"2026-12-17","result":"3060"}];function entryRows(m)').replace("fetch('/api/state',{cache:'no-store'})","Promise.reject()"),false));process.exit(0)
 }
 if(process.argv.includes('--self-test')){
  const page='<tr><td>16/12/2026</td><td>Rabu</td><td>8384</td></tr><tr><td>15 Desember 2026</td><td>Selasa</td><td>6850</td></tr><tr><td>17-12-2026</td><td>SYDNEY-2550</td><td>2067</td></tr>';
