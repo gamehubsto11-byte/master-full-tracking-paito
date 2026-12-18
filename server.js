@@ -187,7 +187,7 @@ function panel(){
   q('info7').textContent=last.date+'  ·  '+last.result+'  →  '+nextDate(m,last.date)+'  ·  '+(active?.eligible?'Terkunci sebelum tanggal target':active?'Tercatat di luar batas waktu':'Simulasi')+'  ·  '+rows.length+' hasil';
   q('cards7').innerHTML=['Utama','Cadangan','Kepala','Ekor','BBFS','2D BB'].map((l,i)=>'<div><small>'+l+'</small><b>'+[...b.slice(0,4),b,b[0]+b[1]+' / '+b[1]+b[0]][i]+'</b></div>').join('');
   q('head8').textContent='Prediksi kepala · '+m+' · '+nextDate(m,last.date);
-  q('headValue8').textContent=b[2]+' · '+parity8(b[2]).toUpperCase();
+  q('headValue8').textContent=parity8(b[2]).toUpperCase();
   const stats=(a,j)=>metrics.map((_,t)=>a.reduce((s,x)=>s+Number(evaluate(x.picks[j],x.actual)[t]),0));
   const totals=names.map((_,j)=>stats(h,j));
   const base=[.19,.10,.10,.25,.01,.02,.50];
@@ -299,8 +299,8 @@ function upgrade(source,online){
  #audit7{border-top:3px solid #5dd9bc;margin:18px 0;padding:clamp(12px,2vw,24px);background:linear-gradient(130deg,#132736,#111b29 60%);font-variant-numeric:tabular-nums}
  #audit7 h2{font-size:22px;margin:0}#audit7 h3{margin:18px 0 2px}#audit7 p{margin:5px 0 12px;color:#b6c9db}
  #audit7 .tools7{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#audit7 select,#audit7 button{font-size:14px;padding:9px 12px}
- .headParity8{display:grid;grid-template-columns:1fr auto;align-items:center;background:#0c1b28;border-left:3px solid #f0c873;padding:10px 14px;margin-top:14px;gap:3px 12px}
- .headParity8 strong{grid-column:2;grid-row:1/3;color:#f7d48d;font-size:21px}
+ .headParity8{display:grid;grid-template-columns:1fr auto;align-items:center;background:#0c1b28;padding:10px 14px;margin-top:14px;gap:3px 12px}
+ .headParity8 strong{grid-column:2;grid-row:1/3;font-size:21px}
  .headParity8 small{font-size:13px;color:#c2d7ea}
  @media(max-width:640px){.headParity8{display:flex;flex-direction:column;align-items:start}}
  .track-table{min-width:1170px}
@@ -312,9 +312,6 @@ function upgrade(source,online){
  .track-table thead th:nth-child(10){width:167px}
  .track-table thead th:nth-child(11){width:67px}
  .track-table thead th:nth-child(12){width:95px}
- .track-table td.parity8{color:#f7d48d;font-weight:700}
- .track-table td.parity8[data-match=true]{color:#72e4c5}
- .track-table td.parity8[data-match=false]{color:#ffaca0}
  #cards7{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
  #cards7 div{background:#0a1521;border:1px solid #2b4354;border-radius:9px;padding:12px}
  #cards7 b{display:block;color:#80e4cc;font-size:clamp(17px,2vw,23px)}
@@ -334,7 +331,7 @@ function upgrade(source,online){
  <button id="csv8">Unduh statistik CSV ↓</button></details><p id="locked7"></p>
  <details><summary>Periksa 35 rumus dan tren</summary><p>Lewat berarti rumus tidak memberikan digit. Akurasi per posisi memakai putaran yang menghasilkan pilihan. Gabungan cocok jika setidaknya satu digit pilihan muncul di dua posisi terakhir.</p><p id="trend7"></p><div id="methods7"></div></details>
  <details><summary>Cara membaca hasil</summary>
- <p>Ganjil atau genap mengikuti digit prediksi kepala. Angka 0 termasuk genap. Tanda ✓ atau × di kolom ini hanya menilai ganjil/genap kepala, terpisah dari status empat pilihan.</p><p>Kartu mengikuti urutan V6. Tunggal cocok di salah satu dari dua posisi akhir. Kepala dan ekor memakai digit peringkat tiga dan empat sesuai label V6. BBFS harus memuat kedua digit akhir. Status lama di tabel tracking mencakup empat pilihan sekaligus.</p>
+ <p>Ganjil atau genap mengikuti digit prediksi kepala. Angka 0 termasuk genap.</p><p>Kartu mengikuti urutan V6. Tunggal cocok di salah satu dari dua posisi akhir. Kepala dan ekor memakai digit peringkat tiga dan empat sesuai label V6. BBFS harus memuat kedua digit akhir. Status lama di tabel tracking mencakup empat pilihan sekaligus.</p>
  <p>Ketiga metode memakai 35 rumus yang sama. V6 memakai bobot tetap dari data pelatihan. Setara membagi satu poin tiap rumus di antara digitnya. Adaptif menghitung kelebihan kecocokan terhadap acak dari maksimal 100 putaran uji sebelumnya, dibagi jumlah sampel ditambah 30, minimal 20 sampel. Bobot negatif menjadi nol. Jika semua nol, dipakai V6.</p>
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
@@ -346,11 +343,7 @@ function upgrade(source,online){
  if(key==='head'){
   const pred=parity8(data.p.head),tag=document.createElement('td');
   tag.className='parity8';
-  const known=pred!=='—'&&data.actual&&/^\\d{4}$/.test(data.actual);
-  const actualParity=known?parity8(data.actual[2]):null;
-  tag.textContent=pred.toUpperCase()+(known?(actualParity===pred?' ✓':' ×'):'');
-  tag.title=known?'Kepala aktual '+data.actual[2]+' · '+actualParity:'Prediksi kepala · '+pred;
-  tag.dataset.match=known?String(actualParity===pred):'pending';
+  tag.textContent=pred.toUpperCase();
   tr.append(tag)
  }
  }
