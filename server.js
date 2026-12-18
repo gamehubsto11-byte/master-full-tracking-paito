@@ -95,7 +95,7 @@ function accuracy8(h,n,p){
   if(i>=h)tail+=Math.exp(term);
   term+=Math.log((n-i)/(i+1))+Math.log(p)-Math.log1p(-p);
  }
- return {lo:Math.max(0,center-half),hi:Math.min(1,center+half),raw:Math.min(1,tail),adjusted:Math.min(1,tail*324)};
+ return {lo:Math.max(0,center-half),hi:Math.min(1,center+half),raw:Math.min(1,tail),adjusted:Math.min(1,tail*378)};
 }
 function checkMethods8(list){
  if(list.length!==35||new Set(list.map(x=>x[0])).size!==35)throw Error('Daftar rumus tidak lengkap atau ganda');
@@ -136,9 +136,13 @@ function auditSeries(rows,width,cut,compute){
   history.push({i:i+1,date:rows[i].date||'',actual:rows[i].result,picks,samples});
  }
 }
+function parity8(d){
+ if(!/^[0-9]$/.test(String(d)))return '—';
+ return Number(d)%2?'Ganjil':'Genap';
+}
 function evaluate(b,r){
  const y=r.slice(-2);
- return [y.includes(b[0]),b[2]===y[0],b[3]===y[1],[...y].every(d=>b.includes(d)),b.slice(0,2)===y,[b[0]+b[1],b[1]+b[0]].includes(y)];
+ return [y.includes(b[0]),b[2]===y[0],b[3]===y[1],[...y].every(d=>b.includes(d)),b.slice(0,2)===y,[b[0]+b[1],b[1]+b[0]].includes(y),parity8(b[2])===parity8(y[0])];
 }
 function refreshArchive(){
  const markets=Object.keys(seed);
@@ -166,7 +170,7 @@ function refreshArchive(){
 
 function panel(){
  const root=document.getElementById('audit7'),q=id=>root.querySelector('#'+id);
- const names=['V6 berbobot','Setara','Adaptif 100'],metrics=['Tunggal','Kepala','Ekor','BBFS 5','2D tepat','2D bolak-balik'];
+ const names=['V6 berbobot','Setara','Adaptif 100'],metrics=['Tunggal','Kepala','Ekor','BBFS 5','2D tepat','2D bolak-balik','Kepala ganjil/genap'];
  const pct=x=>(100*x).toFixed(2).replace('.',',')+'%';
  const table=(headers,body)=>'<div class="scroll7"><table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
  let key='',data,exportRows;
@@ -182,10 +186,13 @@ function panel(){
   if(!/^\d{5}$/.test(b))throw Error('Paket tidak valid');
   q('info7').textContent=last.date+'  ·  '+last.result+'  →  '+nextDate(m,last.date)+'  ·  '+(active?.eligible?'Terkunci sebelum tanggal target':active?'Tercatat di luar batas waktu':'Simulasi')+'  ·  '+rows.length+' hasil';
   q('cards7').innerHTML=['Utama','Cadangan','Kepala','Ekor','BBFS','2D BB'].map((l,i)=>'<div><small>'+l+'</small><b>'+[...b.slice(0,4),b,b[0]+b[1]+' / '+b[1]+b[0]][i]+'</b></div>').join('');
+  q('head8').textContent='Prediksi kepala · '+m+' · '+nextDate(m,last.date);
+  q('headValue8').textContent=b[2]+' · '+parity8(b[2]).toUpperCase();
   const stats=(a,j)=>metrics.map((_,t)=>a.reduce((s,x)=>s+Number(evaluate(x.picks[j],x.actual)[t]),0));
   const totals=names.map((_,j)=>stats(h,j));
-  const base=[.19,.10,.10,.25,.01,.02];
+  const base=[.19,.10,.10,.25,.01,.02,.50];
   q('test7').innerHTML=table(['Kategori',...names,'Acak'],metrics.map((l,t)=>[l,...totals.map(a=>pct(a[t]/N)+' <small>('+a[t]+')</small>'),pct(base[t])]));
+  q('headRate8').textContent='Uji historis V6 · '+totals[0][6]+'/'+N+' cocok ('+pct(totals[0][6]/N)+') · Acak 50%';
   const results8=names.flatMap((name,j)=>metrics.map((label,t)=>{
    const hits=totals[j][t],s=accuracy8(hits,N,base[t]);
    return {name,label,hits,s,baseline:base[t]};
@@ -212,7 +219,7 @@ function panel(){
   }).sort((a,b)=>(b.a?.gap??-2)-(a.a?.gap??-2));
   q('methods7').innerHTML=table(['Rumus','Digit kini','Cocok / Uji','Lewat','Kepala','Ekor','Acak per posisi','Gabungan','Acak gabungan','Selisih','Tren'],results.map(({name,p,a,trend})=>[name,p,a?a.hits+' / '+a.n:'—',N-(a?.n||0),a?pct(a.head/a.n):'—',a?pct(a.tail/a.n):'—',a?pct(a.position):'—',a?pct(a.rate):'—',a?pct(a.exp):'—',a?pp(a.gap):'—',trend===null?'—':'<span style="color:'+(trend<0?'#ffa99d':'#73dec6')+'">'+pp(trend)+'</span>']));
   q('trend7').textContent='Tren membandingkan selisih dari acak pada dua blok terakhir, masing-masing '+span+' putaran. Minimal 5 sampel per blok. pp = poin persentase.';
-  exportRows=[['pasaran','urutan','tanggal','hasil',...names,...metrics],...h.map(x=>[m,x.i,x.date,x.actual,...x.picks,...evaluate(x.picks[0],x.actual).map(Number)])];
+  exportRows=[['pasaran','urutan','tanggal','hasil',...names,'prediksi_paritas_kepala','aktual_paritas_kepala',...metrics],...h.slice().reverse().map(x=>[m,x.i,x.date||archive.find(v=>v.m===m&&v.i===x.i)?.d||'',x.actual,...x.picks,parity8(x.picks[0][2]),parity8(x.actual[2]),...evaluate(x.picks[0],x.actual).map(Number)])];
  }
  q('market7').onchange=()=>{$('engine-market').value=q('market7').value;$('engine-market').dispatchEvent(new Event('change'));render()};
  q('window7').onchange=render;
@@ -267,6 +274,22 @@ function upgrade(source,online){
  #audit7{border-top:3px solid #5dd9bc;margin:18px 0;padding:clamp(12px,2vw,24px);background:linear-gradient(130deg,#132736,#111b29 60%);font-variant-numeric:tabular-nums}
  #audit7 h2{font-size:22px;margin:0}#audit7 h3{margin:18px 0 2px}#audit7 p{margin:5px 0 12px;color:#b6c9db}
  #audit7 .tools7{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#audit7 select,#audit7 button{font-size:14px;padding:9px 12px}
+ .headParity8{display:grid;grid-template-columns:1fr auto;align-items:center;background:#0c1b28;border-left:3px solid #f0c873;padding:10px 14px;margin-top:14px;gap:3px 12px}
+ .headParity8 strong{grid-column:2;grid-row:1/3;color:#f7d48d;font-size:21px}
+ .headParity8 small{font-size:13px;color:#c2d7ea}
+ @media(max-width:640px){.headParity8{display:flex;flex-direction:column;align-items:start}}
+ .track-table{min-width:1170px}
+ .track-table thead th:nth-child(5){width:107px;white-space:normal}
+ .track-table thead th:nth-child(6){width:52px}
+ .track-table thead th:nth-child(7){width:77px}
+ .track-table thead th:nth-child(8){width:90px}
+ .track-table thead th:nth-child(9){width:110px}
+ .track-table thead th:nth-child(10){width:167px}
+ .track-table thead th:nth-child(11){width:67px}
+ .track-table thead th:nth-child(12){width:95px}
+ .track-table td.parity8{color:#f7d48d;font-weight:700}
+ .track-table td.parity8[data-match=true]{color:#72e4c5}
+ .track-table td.parity8[data-match=false]{color:#ffaca0}
  #cards7{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
  #cards7 div{background:#0a1521;border:1px solid #2b4354;border-radius:9px;padding:12px}
  #cards7 b{display:block;color:#80e4cc;font-size:clamp(17px,2vw,23px)}
@@ -278,20 +301,35 @@ function upgrade(source,online){
  <h2>Bedah rumus</h2><p id="info7">Memuat hasil…</p>
  <div class="tools7"><select id="market7" aria-label="Pasaran"><option>Hongkong</option><option>Sydney</option><option>Singapore</option></select>
  <select id="window7" aria-label="Periode uji">${[5,7,14,30,100,0].map(n=>'<option value="'+n+'" '+(!n?'selected':'')+'>'+(n?n+' putaran':'Semua putaran uji')+'</option>').join('')}</select><button id="csv7">Unduh CSV ↓</button></div>
- <div id="cards7"></div><h3>Uji historis berurutan</h3><p id="summary7"></p><div id="test7"></div>
+ <div class="headParity8"><small id="head8"></small><strong id="headValue8"></strong><small id="headRate8"></small></div><div id="cards7"></div><h3>Uji historis berurutan</h3><p id="summary7"></p><div id="test7"></div>
  <div style="border-left:3px solid #74d9bd;background:#0c1b28;padding:12px;margin-top:14px"><strong id="verdict8"></strong><p id="checks8" style="margin:5px 0 0;overflow-wrap:anywhere"></p></div>
  <details><summary>Uji akurasi dan rentang 95%</summary>
- <p>Uji binomial satu arah membandingkan kecocokan dengan digit acak independen dan seragam. Koreksi Bonferroni mencakup 324 perbandingan per evaluasi (3 pasaran × 6 periode × 3 model × 6 kategori). Ambang p terkoreksi di bawah 0,05. Rentang Wilson 95% berlaku per baris, tanpa koreksi.</p>
+ <p>Uji binomial satu arah membandingkan kecocokan dengan digit acak independen dan seragam. Koreksi Bonferroni mencakup 378 perbandingan per evaluasi (3 pasaran × 6 periode × 3 model × 7 kategori). Ambang p terkoreksi di bawah 0,05. Rentang Wilson 95% berlaku per baris, tanpa koreksi.</p>
  <div id="tests8"></div><p>Data historis pernah dipakai untuk menilai model. Pemeriksaan berulang dari waktu ke waktu dapat memberi sinyal kebetulan. Gunakan hasil terkunci berikutnya untuk konfirmasi.</p>
  <button id="csv8">Unduh statistik CSV ↓</button></details><p id="locked7"></p>
  <details><summary>Periksa 35 rumus dan tren</summary><p>Lewat berarti rumus tidak memberikan digit. Akurasi per posisi memakai putaran yang menghasilkan pilihan. Gabungan cocok jika setidaknya satu digit pilihan muncul di dua posisi terakhir.</p><p id="trend7"></p><div id="methods7"></div></details>
  <details><summary>Cara membaca hasil</summary>
- <p>Kartu mengikuti urutan V6. Tunggal cocok di salah satu dari dua posisi akhir. Kepala dan ekor memakai digit peringkat tiga dan empat sesuai label V6. BBFS harus memuat kedua digit akhir. Status lama di tabel tracking mencakup empat pilihan sekaligus.</p>
+ <p>Ganjil atau genap mengikuti digit prediksi kepala. Angka 0 termasuk genap. Tanda ✓ atau × di kolom ini hanya menilai ganjil/genap kepala, terpisah dari status empat pilihan.</p><p>Kartu mengikuti urutan V6. Tunggal cocok di salah satu dari dua posisi akhir. Kepala dan ekor memakai digit peringkat tiga dan empat sesuai label V6. BBFS harus memuat kedua digit akhir. Status lama di tabel tracking mencakup empat pilihan sekaligus.</p>
  <p>Ketiga metode memakai 35 rumus yang sama. V6 memakai bobot tetap dari data pelatihan. Setara membagi satu poin tiap rumus di antara digitnya. Adaptif menghitung kelebihan kecocokan terhadap acak dari maksimal 100 putaran uji sebelumnya, dibagi jumlah sampel ditambah 30, minimal 20 sampel. Bobot negatif menjadi nol. Jika semua nol, dipakai V6.</p>
  <p>Setiap hasil dinilai setelah pilihan dihitung. Acak mengasumsikan digit independen seragam. Untuk setiap rumus dengan k digit unik, peluang cocok adalah 1 − (1 − k/10)². Rumus kosong dilewati. Selisih kecil atau tren pendek belum membuktikan keunggulan. Model aktif tetap V6.</p>
  <p>Rekap terkunci menggunakan seluruh catatan server yang memenuhi syarat, terpisah dari filter simulasi. CSV berisi urutan lima digit per model dan indikator cocok V6. Tanggal kosong berarti arsip hanya punya urutan. Impor kolom digit sebagai teks agar nol awal terjaga.</p></details></section>`;
- return source.replace('function drawTrackingRow(',auditSource+'\n'+prior20.toString()+'\n'+marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
+ return source.replace('function drawTrackingRow(',parity8.toString()+'\n'+auditSource+'\n'+prior20.toString()+'\n'+marketWR8.toString()+'\n'+showWR8.toString()+'\nfunction drawTrackingRow(')
  .replace(/  const priorRows=rows\.slice\(0,-1\);[\s\S]*?\n  }\n }\n}/,'  prior20(m,rows,cfg,results[m],tbody);\n }\n}')
+ .replaceAll('<th scope="col">Kpl</th>','<th scope="col">Kpl</th><th scope="col">Kpl Ganjil / Genap</th>')
+ .replaceAll('colspan="11"','colspan="12"')
+ .replace('tr.append(cell)}\n const actual=document.createElement',`tr.append(cell);
+ if(key==='head'){
+  const pred=parity8(data.p.head),tag=document.createElement('td');
+  tag.className='parity8';
+  const known=pred!=='—'&&data.actual&&/^\\d{4}$/.test(data.actual);
+  const actualParity=known?parity8(data.actual[2]):null;
+  tag.textContent=pred.toUpperCase()+(known?(actualParity===pred?' ✓':' ×'):'');
+  tag.title=known?'Kepala aktual '+data.actual[2]+' · '+actualParity:'Prediksi kepala · '+pred;
+  tag.dataset.match=known?String(actualParity===pred):'pending';
+  tr.append(tag)
+ }
+ }
+ const actual=document.createElement`)
  .replaceAll('Snapshot terbaru &amp; catatan sebelumnya','20 hasil terakhir · Terbaru di atas')
  .replace('</head>','<style>.track-scroll{max-height:min(62vh,540px);overflow:auto}.track-table thead th{position:sticky;top:0;z-index:2}</style></head>')
  .replace('tbody.replaceChildren();','tbody.replaceChildren();showWR8(m,tbody);')
@@ -396,6 +434,13 @@ if(process.argv.includes('--self-test')){
  const hk=merge('Hongkong',[{date:'2026-12-16',result:'6695'},{date:'2026-12-17',result:'8148'}]);
  const test=auditSeries(hk,7,seed.Hongkong.cut,auditCalc);
  assert.equal(test.picks[0],'12840');
+ assert.equal(parity8(test.picks[0][2]),'Genap');
+ assert.equal(parity8('0'),'Genap');
+ assert.equal(parity8('9'),'Ganjil');
+ assert.equal(parity8(null),'—');
+ assert.equal(evaluate('12840','0018')[6],false);
+ assert.equal(evaluate('12840','0049')[6],true);
+ console.log('HK kepala genap/ganjil cocok',test.history.filter(x=>evaluate(x.picks[0],x.actual)[6]).length,'/377');
  assert.deepEqual([0,1,2,3,4,5].map(i=>test.history.filter(x=>evaluate(x.picks[0],x.actual)[i]).length),[82,24,43,94,3,9]);
  assert.throws(()=>merge('Hongkong',[{date:'2026-12-17',result:'8148'}]));
  console.log('HK 377 OK');
